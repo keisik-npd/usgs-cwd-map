@@ -4,6 +4,8 @@ from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 from pathlib import Path
 from datetime import datetime, timezone
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 import hashlib
 
 SOURCE = (
@@ -19,12 +21,27 @@ session.headers.update({
     "User-Agent": "CWD-Map-Updater/1.0"
 })
 
+retry_strategy = Retry(
+    total=3,
+    connect=3,
+    read=3,
+    backoff_factor=5,
+    status_forcelist=[429, 500, 502, 503, 504],
+    allowed_methods=["GET"],
+    respect_retry_after_header=True
+)
+
+adapter = HTTPAdapter(max_retries=retry_strategy)
+
+session.mount("https://", adapter)
+session.mount("http://", adapter)
+
 
 def fetch_page(url):
-    response = session.get(url, timeout=30)
+    print(f"Fetching: {url}", flush=True)
+    response = session.get(url, timeout=(15, 90))
     response.raise_for_status()
     return BeautifulSoup(response.text, "html.parser")
-
 
 # Find the latest USGS map media page.
 soup = fetch_page(SOURCE)
@@ -61,7 +78,7 @@ print("Image URL:", image_url)
 
 
 # Download the image.
-response = session.get(image_url, timeout=60)
+response = session.get(image_url, timeout=(15, 120))
 response.raise_for_status()
 
 content_type = response.headers.get("Content-Type", "")
